@@ -5,7 +5,7 @@
 #     contentDir = "/var/lib/munin/gallery/content"; # Munin's targetFolder
 #     tailscaleKeyPath = config.age.secrets.hugin-ts-key.path;
 #   };
-self:
+mkHugin:
 {
   config,
   lib,
@@ -28,8 +28,11 @@ in
 
     package = lib.mkOption {
       type = lib.types.package;
-      default = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
-      defaultText = lib.literalExpression "hugin flake package";
+      # Built on the consumer's pkgs, so it is the overlay's derivation and
+      # builds once. Not `pkgs.hugin`: without the overlay that is nixpkgs'
+      # panorama stitcher.
+      default = mkHugin pkgs;
+      defaultText = lib.literalExpression "hugin built on pkgs";
       description = "The hugin package to run.";
     };
 

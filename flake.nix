@@ -1,112 +1,56 @@
 {
   description = "hugin - Image gallery frontend for munin";
 
+  # Inputs are tack pins (.tack/pins.toml); `tack update` moves them. These
+  # placeholders only let a plain flake `follows` them (see .tack).
   inputs = {
-    # Spelled out rather than the `nixpkgs/...` indirect ref, which resolves
-    # through the local flake registry and so re-locks differently per machine.
-    nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
-    flake-utils.url = "github:numtide/flake-utils";
-    flake-checks.url = "github:kradalby/flake-checks";
-    flake-checks.inputs.nixpkgs.follows = "nixpkgs";
-    flake-checks.inputs.flake-utils.follows = "flake-utils";
+    empty = {
+      url = "file+https://raw.githubusercontent.com/NixOS/nixpkgs/619c39f6eac5d1ed6b8f073a9414baf7034b2356/nixos/tests/empty-file";
+      flake = false;
+    };
+    nixpkgs.follows = "empty";
+    go.follows = "empty";
+    flake-utils.follows = "empty";
   };
 
   outputs =
-    {
-      self,
-      nixpkgs,
-      flake-utils,
-      flake-checks,
-    }:
+    { self, ... }@args:
     let
-      huginVersion = if (self ? shortRev) then self.shortRev else "dev";
+      inputs = (import ./.tack) {
+        overrides = args.tackOverrides or { };
+        flakeInputs = args;
+      };
+      inherit (inputs) nixpkgs flake-utils kranix;
+      kn = kranix.lib;
+      callApp = pkgs: kn.callGoApp pkgs inputs.go ./package.nix { };
     in
     {
-      # A thin alias onto the per-system package, so downstream flakes can
-      # `overlays.default` their way to `pkgs.hugin` without re-evaluating the
-      # build recipe against a partial (pre-overlay) package set.
-      overlays.default = _final: prev: {
-        hugin = self.packages.${prev.system}.default;
-      };
+      # Builds against the consumer's pkgs and exports only the app.
+      overlays.default = final: _: { hugin = callApp final; };
 
-      nixosModules.default = import ./module.nix self;
+      nixosModules.default = import ./module.nix callApp;
     }
-    // flake-utils.lib.eachDefaultSystem (
+    # eachDefaultSystem still lists x86_64-darwin, which nixpkgs 26.11 dropped:
+    # evaluating any output for it throws.
+    // flake-utils.lib.eachSystem [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ] (
       system:
       let
         pkgs = nixpkgs.legacyPackages.${system};
-        fc = flake-checks.lib;
-
-        # The Elm/parcel frontend, built entirely in nix (no ad-hoc `npm run`).
-        # yarn deps are vendored via fetchYarnDeps/yarnConfigHook (the standard
-        # yarn v1 hooks; yarn2nix itself was removed from nixpkgs). Elm deps
-        # via fetchElmDeps + the pinned elm-srcs.nix/registry.dat (elm2nix).
-        huginElm = pkgs.stdenv.mkDerivation {
-          pname = "huginElm";
-          version = huginVersion;
-          src = pkgs.nix-gitignore.gitignoreSource [ "Makefile" "go.mod" "go.sum" "*.go" ] ./.;
-
-          yarnOfflineCache = pkgs.fetchYarnDeps {
-            yarnLock = ./yarn.lock;
-            hash = "sha256-klwYP/s+490eepqm+d6miZgk+EIYa5khjCvc/GyFvTc=";
-          };
-
-          nativeBuildInputs = with pkgs; [
-            yarnConfigHook
-            nodejs
-            elmPackages.elm
-            sass
-            python3
-          ];
-
-          postUnpack = ''
-            export HOME="$TMP"
-          '';
-
-          # yarnConfigHook already installed node_modules by this point (it
-          # runs as part of the default configurePhase's postConfigureHooks);
-          # this fetches the pinned Elm packages into ELM_HOME so `elm make`
-          # never touches the network.
-          postConfigure = pkgs.elmPackages.fetchElmDeps {
-            elmVersion = "0.19.2";
-            elmPackages = import ./elm-srcs.nix;
-            registryDat = ./registry.dat;
-          };
-
-          buildPhase = ''
-            runHook preBuild
-            mkdir -p $out
-            yarn --offline parcel build --log-level verbose --dist-dir $out src/index.html
-            # Verbatim, unhashed copies for Views.Assets: Elm has no way to
-            # learn parcel's content hashes, so it references these by a
-            # stable path instead.
-            cp -r src/images $out/images
-            runHook postBuild
-          '';
-
-          dontInstall = true;
-        };
+        hugin = callApp pkgs;
+        huginElm = hugin.frontend;
 
         common = {
           inherit pkgs;
           root = ./.;
           pname = "hugin";
-          # Not huginVersion: buildGoModule names the vendored tree
-          # "${pname}-${version}-go-modules", so a rev-based version refetches
-          # every module on every commit. vendorHash already pins the content.
-          # Overriding version afterwards re-derives it, so this stays stable
-          # for the binary too.
-          version = "0";
-          vendorHash = "sha256-/fd/k/FlMhTeFbXUyj0qoYLxuihfEkE59G2uB5ogrjQ=";
-          # go_latest, not a go_1_NN attribute: flake-checks feeds this to
-          # `buildGoModule.override { go = goPkg; }`, so this is the
-          # buildGoLatestModule equivalent and tracks the newest Go in
-          # nixpkgs instead of needing a bump every release.
-          goPkg = pkgs.go_latest;
+          inherit (hugin) vendorHash;
+          # go.dev's newest Go; nixpkgs lags it.
+          goSource = inputs.go;
+          package = hugin;
 
-          # Formatting rides on flake-checks too: gofumpt + goimports -local
+          # Formatting rides on kranix too: gofumpt + goimports -local
           # (derived from go.mod) + nixfmt, prettier for the web/doc files, and
-          # elm-format for the 36 .elm sources. fmtExts pulls "elm" into the
+          # elm-format for the .elm sources. fmtExts pulls "elm" into the
           # check's source — goFormat's src is fileset-filtered, so without it
           # the .elm files are absent and elm-format would format nothing while
           # the check still went green.
@@ -122,31 +66,14 @@
             settings.formatter.prettier.options = [ "--no-editorconfig" ];
           };
         };
-
-        # flake-checks only knows about Go sources, so the Elm/parcel build
-        # (huginElm) is layered on top here: copy its output into dist/ so
-        # main.go's `//go:embed dist/*` has something to embed, mirroring
-        # what the patchPhase used to do directly against buildGoModule.
-        withDist = old: {
-          buildInputs = (old.buildInputs or [ ]) ++ [ huginElm ];
-          postPatch = (old.postPatch or "") + "cp -r ${huginElm} dist";
-        };
-
-        meta = {
-          description = "Image gallery frontend for munin";
-          homepage = "https://github.com/kradalby/hugin";
-          license = pkgs.lib.licenses.agpl3Only;
-          mainProgram = "hugin";
-        };
-
-        hugin = (fc.goBuild common).overrideAttrs (old: (withDist old) // { inherit meta; });
+        tools = kn.goDevTools common;
 
         devDeps = with pkgs; [
-          # Go toolchain
-          go_latest
-          gopls
-          golangci-lint
-          gofumpt
+          # Go toolchain, on the pinned Go
+          tools.go
+          tools.gopls
+          tools.golangci-lint
+          tools.gofumpt
 
           # Elm/parcel toolchain
           elmPackages.elm
@@ -163,12 +90,17 @@
           git
           gnumake
           prek
-          (fc.formatter common)
+          (kn.formatter common)
         ];
       in
       {
         # `nix develop`
-        devShells.default = pkgs.mkShell { buildInputs = devDeps; };
+        devShells.default = pkgs.mkShell {
+          buildInputs = devDeps;
+          # Never fetch a toolchain: a go.mod ahead of the pinned Go must be a
+          # loud error, not a silent download from go.dev outside the store.
+          shellHook = "export GOTOOLCHAIN=local";
+        };
 
         # `nix build`
         packages = {
@@ -190,10 +122,10 @@
           };
 
         # `nix fmt`
-        formatter = fc.formatter common;
+        formatter = kn.formatter common;
 
         checks = {
-          # Full Go+Elm build (compiles the Go incl. the dist/* embed).
+          # Full Go+Elm build and the Go tests (incl. the dist/* embed).
           build = hugin;
 
           # elm-test-rs rather than the node elm-test: a single binary, no
@@ -202,29 +134,15 @@
           # from elm.json, so elm-explorations/test is vendored too).
           elm-test = pkgs.stdenv.mkDerivation {
             pname = "hugin-elm-test";
-            version = huginVersion;
-            src = pkgs.nix-gitignore.gitignoreSource [
-              "Makefile"
-              "go.mod"
-              "go.sum"
-              "*.go"
-            ] ./.;
+            inherit (hugin) version;
+            # The frontend's source and pinned ELM_HOME.
+            inherit (huginElm) src postUnpack postConfigure;
 
             nativeBuildInputs = with pkgs; [
               elmPackages.elm
               elmPackages.elm-test-rs
               nodejs # elm-test-rs compiles the suite to JS and runs it on node
             ];
-
-            postUnpack = ''
-              export HOME="$TMP"
-            '';
-
-            postConfigure = pkgs.elmPackages.fetchElmDeps {
-              elmVersion = "0.19.2";
-              elmPackages = import ./elm-srcs.nix;
-              registryDat = ./registry.dat;
-            };
 
             buildPhase = ''
               runHook preBuild
@@ -241,33 +159,13 @@
             '';
           };
 
-          # go test / golangci-lint against the Go source with the Elm build
-          # output (huginElm) injected into dist/, mirroring hugin's own
-          # postPatch so the //go:embed dist/* target exists.
-          gotest = (fc.goTest common).overrideAttrs withDist;
-          golangci-lint = (fc.goLint common).overrideAttrs withDist;
-
-          # goimports shells out to `go` to resolve imports, which drags two
-          # sandbox problems in that have nothing to do with formatting:
-          #
-          #   * `go` wants a writable module cache under $HOME, and the sandbox
-          #     points HOME at /homeless-shelter, which it cannot create.
-          #   * go.mod asks for 1.27, so any older `go` on PATH tries to fetch
-          #     that toolchain and the sandbox has no network. goimports uses
-          #     the `go` it finds on PATH, not the one it was built against, so
-          #     rebuilding gotools does not help — putting go_latest first and
-          #     refusing to switch toolchains does.
-          #
-          # Either one surfaces as `goimports: exit status 2`, which treefmt
-          # then reports as a formatting failure.
-          formatting = (fc.goFormat common).overrideAttrs (old: {
-            nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [ pkgs.go_latest ];
-            GOTOOLCHAIN = "local";
-            buildCommand = ''
-              export HOME="$TMPDIR"
-            ''
-            + old.buildCommand;
+          # golangci-lint type-checks main.go's //go:embed dist/*, so it needs
+          # the frontend in place like the package's postPatch.
+          golangci-lint = (kn.goLint common).overrideAttrs (old: {
+            postPatch = (old.postPatch or "") + "cp -r ${huginElm} dist";
           });
+
+          formatting = kn.goFormat common;
 
           # prek still runs the full hook set on `git commit`, but its hooks
           # come from remote repos and so cannot run in a sandbox. shellcheck
