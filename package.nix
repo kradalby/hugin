@@ -77,7 +77,7 @@ buildGoModule {
       (lib.fileset.fileFilter (f: f.hasExt "go") ./.)
     ];
   };
-  vendorHash = "sha256-/fd/k/FlMhTeFbXUyj0qoYLxuihfEkE59G2uB5ogrjQ=";
+  vendorHash = "sha256-96zLW0IhokkmXLaO98EMVdhH59lTZlTKXeOfQFvXaqE=";
 
   # main.go's `//go:embed dist/*` needs the frontend in place.
   postPatch = "cp -r ${frontend} dist";
