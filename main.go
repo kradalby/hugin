@@ -2,18 +2,22 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"embed"
 	"encoding/json"
 	"errors"
 	"flag"
+	"fmt"
 	"io"
 	"io/fs"
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 
-	"github.com/kradalby/kraweb"
+	"github.com/kradalby/kra/web"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -201,7 +205,7 @@ func loggingHandler(h http.Handler, dir string) http.Handler {
 // routes builds everything hugin serves.
 //
 // Separate from Run so the served surface can be exercised without standing up
-// a tailnet: kraweb owns a real tsnet node, which a test has no way to reach.
+// a tailnet: kra/web owns a real tsnet node, which a test has no way to reach.
 // Whatever a test drives through this mux is what production serves.
 func routes(contentDir, rootDir string) *http.ServeMux {
 	mux := http.NewServeMux()
@@ -246,17 +250,28 @@ func Run() error {
 
 	logger := log.New(os.Stdout, "hugin: ", log.LstdFlags)
 
-	k := kraweb.NewKraWeb(
-		*hostname,
-		*tailscaleKeyPath,
-		*controlURL,
-		*verbose,
-		*localAddr,
-		logger,
-		true,
+	k, err := web.NewServer(
+		web.ServerConfig{
+			Hostname:        *hostname,
+			LocalAddr:       *localAddr,
+			AuthKeyPath:     *tailscaleKeyPath,
+			EnableTailscale: true,
+		},
+		web.WithControlURL(*controlURL),
+		web.WithVerbose(*verbose),
+		web.WithStdLogger(logger),
+		// /tokens is readable by any peer; a rebound DNS name must not let an
+		// outside page read it through a peer's browser.
+		web.WithTailnetHostCheck(),
 	)
+	if err != nil {
+		return fmt.Errorf("creating server: %w", err)
+	}
 
 	k.Handle("/", routes(*contentDir, *rootDir))
 
-	return k.ListenAndServe()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	return k.ListenAndServe(ctx)
 }
