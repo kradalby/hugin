@@ -87,7 +87,7 @@ buildGoModule {
   meta = {
     description = "Image gallery frontend for munin";
     homepage = "https://github.com/kradalby/hugin";
-    license = lib.licenses.agpl3Only;
+    license = lib.licenses.eupl12;
     mainProgram = "hugin";
   };
 }
