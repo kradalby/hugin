@@ -102,10 +102,10 @@ in
       description = "Tailscale control server URL (empty for the default upstream).";
     };
 
-    localhostPort = lib.mkOption {
-      type = lib.types.port;
-      default = 56664;
-      description = "Local (non-Tailscale) listen port.";
+    listenAddr = lib.mkOption {
+      type = lib.types.str;
+      default = "localhost:56664";
+      description = "Local (non-Tailscale) listen address, as host:port.";
     };
 
     environmentFile = lib.mkOption {
@@ -153,7 +153,7 @@ in
             "--hostname=${cfg.hostname}"
             "--tailscale-auth-key-path=${cfg.tailscaleKeyPath}"
             "--content-dir=${cfg.contentDir}"
-            "--addr=localhost:${toString cfg.localhostPort}"
+            "--addr=${cfg.listenAddr}"
           ]
           ++ lib.optional cfg.verbose "--verbose"
           ++ lib.optional (cfg.rootDir != null) "--root-dir=${cfg.rootDir}"
