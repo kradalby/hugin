@@ -151,8 +151,8 @@ The same hooks run automatically on `git commit`.
 
 ### Continuous integration
 
-[garnix](https://garnix.io) builds the flake outputs on x86. GitHub Actions
-builds all of them, arm and macOS included, with
+[garnix](https://garnix.io) builds the flake outputs for x86. GitHub Actions
+builds them for arm and macOS, with
 [kranix](https://github.com/kradalby/kranix)'s shared workflow. A check is
 therefore added by adding it to `checks` in `flake.nix`, not by editing a
 workflow. `nix flake check` runs the checks of your own system:

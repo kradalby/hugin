@@ -15,3 +15,6 @@ jobs:
       contents: read
       actions: read
       id-token: write
+    with:
+      # garnix builds x86.
+      systems: aarch64-linux aarch64-darwin
