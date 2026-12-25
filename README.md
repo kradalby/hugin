@@ -151,15 +151,16 @@ The same hooks run automatically on `git commit`.
 
 ### Continuous integration
 
-[garnix](https://garnix.io) is the only CI, and it builds flake outputs
-directly. A check is therefore added by adding it to `checks` in `flake.nix`,
-not by editing a workflow, and `nix flake check` runs locally exactly what CI
-runs:
+[garnix](https://garnix.io) builds the flake outputs on x86. GitHub Actions
+builds all of them, arm and macOS included, with
+[kranix](https://github.com/kradalby/kranix)'s shared workflow. A check is
+therefore added by adding it to `checks` in `flake.nix`, not by editing a
+workflow. `nix flake check` runs the checks of your own system:
 
     nix flake check
 
-Test suites live there too — `gotest`, `elm-test`, `golangci-lint`,
-`formatting`, `shellcheck` and `module-eval` are all flake checks.
+Test suites live there too: `build` runs the Go tests, next to `elm-test`,
+`golangci-lint`, `formatting`, `shellcheck` and `module-eval`.
 
 prek is a local pre-commit concern rather than a CI one. Its formatting hooks
 are covered by the `formatting` check and its shellcheck hook by the
