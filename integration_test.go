@@ -675,10 +675,34 @@ func TestKeywordStoredInTheOtherNormalizationStillServes(t *testing.T) {
 	}
 }
 
+// skipUnlessBothSpellings skips where one file answers to both spellings, as on
+// macOS: a gallery there cannot hold two.
+func skipUnlessBothSpellings(t *testing.T, dir string) {
+	t.Helper()
+
+	probe := filepath.Join(dir, keywordNFD)
+
+	err := os.WriteFile(probe, nil, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = os.Stat(filepath.Join(dir, keywordNFC))
+	if err == nil {
+		t.Skip("filesystem treats both spellings as one name")
+	}
+
+	err = os.Remove(probe)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 // A gallery holding both spellings holds two different collections. Falling
 // back on a hit would serve one under the other's name.
 func TestExactNameWinsOverItsOtherNormalization(t *testing.T) {
 	dir := t.TempDir()
+	skipUnlessBothSpellings(t, dir)
 
 	err := os.MkdirAll(filepath.Join(dir, "keywords"), 0o755)
 	if err != nil {
