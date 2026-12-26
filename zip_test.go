@@ -840,6 +840,7 @@ func TestPlanFindsACollectionStoredInTheOtherNormalization(t *testing.T) {
 // has to keep serving its own: an exact hit is never second-guessed.
 func TestPlanPrefersTheExactNameOverItsOtherNormalization(t *testing.T) {
 	dir := t.TempDir()
+	skipUnlessBothSpellings(t, dir)
 
 	photo := `{"url":"root/Misc/a.json","originalImageURL":"root/Misc/a_original.jpg"}`
 	want := map[string]string{keywordNFD: "decomposed", keywordNFC: "composed"}
